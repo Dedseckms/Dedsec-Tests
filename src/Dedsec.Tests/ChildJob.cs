@@ -14,5 +14,11 @@ internal static class ChildJob
     [DllImport("kernel32.dll",SetLastError=true)] private static extern bool SetInformationJobObject(SafeFileHandle job,int info,ref Extended value,uint size);
     [DllImport("kernel32.dll",SetLastError=true)] private static extern bool AssignProcessToJobObject(SafeFileHandle job,IntPtr process);
     private static SafeFileHandle Create(){var h=CreateJobObject(IntPtr.Zero,null);var limits=new Extended{Basic=new Basic{Flags=0x2000}};if(h.IsInvalid||!SetInformationJobObject(h,9,ref limits,(uint)Marshal.SizeOf<Extended>()))throw new Win32Exception(Marshal.GetLastWin32Error());return h;}
-    public static void Add(System.Diagnostics.Process process){if(!AssignProcessToJobObject(Handle,process.Handle)){try{process.Kill(true);}catch{}throw new Win32Exception(Marshal.GetLastWin32Error(),"Не удалось включить защиту GPU worker");}}
+    public static void Add(System.Diagnostics.Process process){if(!AssignProcessToJobObject(Handle,process.Handle)){try{
+#if NETFRAMEWORK
+        process.Kill();
+#else
+        process.Kill(true);
+#endif
+    }catch{}throw new Win32Exception(Marshal.GetLastWin32Error(),"Не удалось включить защиту GPU worker");}}
 }

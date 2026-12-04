@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net48</TargetFramework><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Version>0.1.0</Version><AssemblyName>Dedsec.Tests.Legacy</AssemblyName><ApplicationIcon>../../src/Dedsec.Tests/Assets/app.ico</ApplicationIcon><AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects><GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType><Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="compute.cso" LogicalName="compute.cso"/>
+    <Compile Include="../../src/Dedsec.Tests/ChildJob.cs" Link="ChildJob.cs"/>
+    <Reference Include="System.Management"/><Reference Include="System.Web.Extensions"/><Reference Include="System.Runtime.Serialization"/>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All"/>
+    <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0"/>
+    <PackageReference Include="SharpDX.DXGI" Version="4.2.0"/>
+    <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../../LICENSE-RU.txt" Link="LICENSE-RU.txt" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../../src/Dedsec.Tests/Assets/app.png" Link="app.png" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

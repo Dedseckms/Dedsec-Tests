@@ -12,12 +12,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-C1FA55.svg)](LICENSE)
 [![Preview](https://img.shields.io/badge/Preview-0.3.2-C1FA55)](https://github.com/Dedseckms/Dedsec-Tests/releases)
 
-[**Скачать приложение**](https://github.com/Dedseckms/Dedsec-Tests/releases) · [**Открытая таблица**](https://tests.dedseckms.ru) · [Методика](https://tests.dedseckms.ru/methodology) · [Сообщить об ошибке](https://github.com/Dedseckms/Dedsec-Tests/issues)
+[**Windows 10/11**](https://github.com/Dedseckms/Dedsec-Tests/releases/tag/v0.3.2) · [**Windows 7 Legacy Preview**](https://github.com/Dedseckms/Dedsec-Tests/releases/tag/legacy-v0.1.0) · [**Открытая таблица**](https://tests.dedseckms.ru) · [Методика](https://tests.dedseckms.ru/methodology) · [Сообщить об ошибке](https://github.com/Dedseckms/Dedsec-Tests/issues)
 
 <img src="docs/screenshots/overview.png" alt="Обзор конфигурации Dedsec Tests" width="1100">
 </div>
 
-Windows 7 и Windows 8/8.1 текущей сборкой не поддерживаются. Setup и Portable рассчитаны на Windows 10/11; [требования](SYSTEM-REQUIREMENTS.txt).
+Основная сборка рассчитана на Windows 10/11; [требования](SYSTEM-REQUIREMENTS.txt). Для Windows 7 SP1 есть отдельная экспериментальная [Legacy на .NET Framework 4.8](legacy/README.md), с собственными пакетами и ограничениями; запуск на самой Windows 7 ещё требует проверки.
 
 ## Не просто цифра после теста
 

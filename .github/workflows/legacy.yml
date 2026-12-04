@@ -1,0 +1,41 @@
+name: Legacy Framework build
+on:
+  push:
+    branches: [main]
+    paths: ['legacy/**', 'src/Dedsec.Tests/ChildJob.cs', '.github/workflows/legacy.yml']
+  pull_request:
+    paths: ['legacy/**', 'src/Dedsec.Tests/ChildJob.cs', '.github/workflows/legacy.yml']
+permissions:
+  contents: read
+jobs:
+  framework:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build legacy/Dedsec.Tests.Legacy -t:Rebuild -c Release -p:PlatformTarget=${{ matrix.arch }} -o artifacts/legacy
+      - name: Exercise actual Framework binary (runner has no guaranteed hardware GPU)
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $PWD 'artifacts/legacy-checks.json'
+          $app = Join-Path $PWD 'artifacts/legacy/Dedsec.Tests.Legacy.exe'
+          $probe = Start-Process -FilePath $app -ArgumentList @('--self-test', $evidence) -WindowStyle Hidden -PassThru
+          if (!$probe.WaitForExit(90000)) { throw 'Legacy probe timed out' }
+          $result = Get-Content -LiteralPath $evidence -Raw | ConvertFrom-Json
+          if (@($result.Measurements).Count -ne 8) { throw 'Missing actual measurements' }
+          $failed = @($result.Measurements | Where-Object { $_.Status -eq 'failed' -or ($_.Metric -ne 'gpu_compute' -and $_.Status -ne 'ok') })
+          if ($failed.Count) { throw 'Legacy measurement failed' }
+          $gpu = $result.Measurements | Where-Object Metric -eq 'gpu_compute'
+          if ($gpu.Status -notin @('ok','skipped')) { throw 'Invalid GPU state' }
+          Write-Output 'Legacy .NET Framework CPU/RAM/disk checks passed; GPU availability recorded separately.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Legacy-${{ matrix.arch }}-Framework
+          path: |
+            artifacts/legacy/
+            artifacts/legacy-checks.json
