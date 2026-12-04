@@ -16,6 +16,7 @@
     <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <Resource Include="Assets/*.png" />
     <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../SYSTEM-REQUIREMENTS.txt" Link="SYSTEM-REQUIREMENTS.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../LICENSE-RU.txt" Link="LICENSE-RU.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../.tools/components/PawnIO_setup.exe" Link="tools/PawnIO_setup.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../.tools/components/PawnIO_setup.exe')" />

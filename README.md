@@ -10,16 +10,18 @@
 [![Build](https://github.com/Dedseckms/Dedsec-Tests/actions/workflows/ci.yml/badge.svg)](https://github.com/Dedseckms/Dedsec-Tests/actions/workflows/ci.yml)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows)](https://github.com/Dedseckms/Dedsec-Tests/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C1FA55.svg)](LICENSE)
-[![Preview](https://img.shields.io/badge/Preview-0.3.1-C1FA55)](https://github.com/Dedseckms/Dedsec-Tests/releases)
+[![Preview](https://img.shields.io/badge/Preview-0.3.2-C1FA55)](https://github.com/Dedseckms/Dedsec-Tests/releases)
 
 [**Скачать приложение**](https://github.com/Dedseckms/Dedsec-Tests/releases) · [**Открытая таблица**](https://tests.dedseckms.ru) · [Методика](https://tests.dedseckms.ru/methodology) · [Сообщить об ошибке](https://github.com/Dedseckms/Dedsec-Tests/issues)
 
 <img src="docs/screenshots/overview.png" alt="Обзор конфигурации Dedsec Tests" width="1100">
 </div>
 
+Windows 7 и Windows 8/8.1 текущей сборкой не поддерживаются. Setup и Portable рассчитаны на Windows 10/11; [требования](SYSTEM-REQUIREMENTS.txt).
+
 ## Не просто цифра после теста
 
-**0.3.1 Preview — сборка для проверки перед 1.0.0.** Один раздел мониторинга, одна диагностика и отдельный менеджер дисков. Повторяющиеся экраны и кнопки перехода убраны. Скриншоты получены из работающего приложения на реальном ПК; недоступные датчики остаются пустыми.
+**0.3.2 Preview — сборка для проверки перед 1.0.0.** Один раздел мониторинга, одна диагностика и отдельный менеджер дисков. Повторяющиеся экраны и кнопки перехода убраны. Скриншоты получены из работающего приложения на реальном ПК; недоступные датчики остаются пустыми.
 
 Dedsec Tests помогает понять, **что произошло, насколько это определённо и что проверять дальше**. Программа не отключает защиту, не меняет реестр ради «оптимизации» и не обещает найти каждую неисправность.
 
@@ -37,6 +39,7 @@ Dedsec Tests помогает понять, **что произошло, нас�
 | Аппаратные симптомы | WHEA, внезапное выключение, ошибки ввода-вывода, NTFS, сбросы видеодрайвера, нехватка ресурсов |
 | Мониторинг | Отдельные графики CPU/GPU, RAM, температуры дисков, чтения/записи, сети, мощности и RPM; история 1/5/15 минут, пауза просмотра, локальный CSV |
 | Датчики | Штатные счётчики Windows и доступные аппаратные показатели; подписанный компонент и его исходники включены в комплект |
+| Надёжность прогона | Конкретная причина остановки и локальный журнал этапов; GPU-таймер ожидает готовности, недоступная метрика не объявляется поломкой; AUX/пороги/проценты не выдаются за перегрев |
 | Текущие проблемы | Высокая температура, почти полная загрузка ресурса, давление на RAM, процессы с заметной нагрузкой |
 | CPU | Отдельный single/multi SHA-256 benchmark |
 | GPU | Выбор адаптера, Direct3D 11 integer compute, проверка результата на CPU, отдельный рабочий процесс и таймаут |

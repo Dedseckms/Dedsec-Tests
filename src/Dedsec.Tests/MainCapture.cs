@@ -15,7 +15,7 @@ public partial class MainWindow
     {
         settings.ChartSeconds=60;settings.Animations=false;var nav=Navigation.Children.OfType<System.Windows.Controls.Button>().Select(b=>b.Tag?.ToString()).ToArray();if(nav.Length!=7||nav.Distinct().Count()!=7||nav.Contains("sensors")||nav.Contains("events"))throw new InvalidDataException("Duplicate navigation view detected");ShowPage("overview");var captureClock=System.Diagnostics.Stopwatch.StartNew();var captured=new Report{System=info};
         await Task.Delay(6000);await Snap("overview-layout");Width=920;Height=640;UpdateLayout();await Snap("overview-small");Width=1200;Height=820;UpdateLayout();
-        run=new CancellationTokenSource(TimeSpan.FromSeconds(90));var token=run.Token;thermalRequired=sensors.Any(s=>s.Type=="Temperature");runClock.Restart();GlobalStop.Visibility=Visibility.Visible;
+        run=new CancellationTokenSource(TimeSpan.FromSeconds(90));var token=run.Token;thermalRequired=sensors.Any(TemperaturePolicy.Eligible);runClock.Restart();GlobalStop.Visibility=Visibility.Visible;
         try
         {
             phase="QA · CPU single";captured.Measurements.Add(await Benchmarks.Cpu(false,token));phase="QA · CPU multi";captured.Measurements.Add(await Benchmarks.Cpu(true,token));phase="QA · GPU";captured.Measurements.Add(await Benchmarks.Gpu(0,5,token));phase="QA · RAM";captured.Measurements.Add(await Task.Run(()=>Benchmarks.MemoryCopy(token),token));captured.Measurements.Add(await Task.Run(()=>Benchmarks.MemoryVerify(token),token));phase="QA · Диск";captured.Measurements.AddRange(await Task.Run(()=>Benchmarks.Disk(settings.DiskRoot,token),token));captured.Completed=captured.Measurements.Count==8&&captured.Measurements.All(m=>m.Status=="ok");

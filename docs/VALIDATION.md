@@ -1,6 +1,14 @@
-# Validation — 24 November 2026
+# Validation — 4 December 2026
 
-This is **0.3.1 Preview** for owner review before 1.0.0. A successful local test is not evidence that every physical Windows 10/11 machine, sensor or driver works.
+This is **0.3.2 Preview** for owner review before 1.0.0. A successful local test is not evidence that every physical Windows 10/11 machine, sensor or driver works.
+
+## 0.3.2 intermittent benchmarks and reference temperatures
+
+- Delayed GPU query responses are waited for with cancellation and a deadline. Disjoint timestamp batches are discarded and bounded retries permit frequency transitions. No CPU wall-clock fallback contributes a GPU score. Integer mismatches remain failures; unavailable timing/driver/worker results are skipped with local details, allowing unrelated automatic checks to continue.
+- Temperature acquisition uses an independent thread and does not wait behind CPU benchmark workers or process enumeration. An isolated process test saturates the ThreadPool and verifies that the production acquisition helper still completes. Monitoring deadlines, real overheat protection and missing-temperature cancellation remain in place.
+- Tests distinguish actual CPU/GPU/storage temperatures from AUX/board reference channels, TjMax/threshold metadata, thermal margin and percent load. Reference values are retained in the raw table. A real CPU reading above the configured limit still stops the run and identifies the device, sensor, reading and limit.
+- Stop reason, last phase and bounded timestamped run trace are local-only report fields. Checkpoints retain results between steps; publication projection tests verify that private diagnostics do not enter the public payload. An interrupted report opens its explanation and displays the reason at the top.
+- Real CPU, RAM, Direct3D compute/output/timestamp, temporary disk I/O, diagnostic and child-process containment checks passed locally. The particular Honor laptop reported by the owner was unavailable, so its original failure has not been reproduced or its resolution confirmed. Windows 7 is outside the .NET 10 application target; SYSTEM-REQUIREMENTS.txt is included with both portable and installed packages.
 
 ## 0.3.1 update workflow and partition editor
 

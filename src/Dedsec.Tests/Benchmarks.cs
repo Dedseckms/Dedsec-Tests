@@ -51,8 +51,8 @@ public static class Benchmarks
         using var p=Process.Start(start) ?? throw new IOException("Не удалось запустить GPU worker");
         ChildJob.Add(p);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(seconds+25));
-        try { await p.WaitForExitAsync(timeout.Token); if(p.ExitCode!=0 || !File.Exists(file)) throw new IOException("GPU worker завершился с ошибкой драйвера"); return System.Text.Json.JsonSerializer.Deserialize<Measurement>(File.ReadAllText(file),Json.Options)!; }
-        catch(OperationCanceledException) { try{p.Kill(true);}catch{} token.ThrowIfCancellationRequested(); throw new TimeoutException("GPU worker остановлен по таймауту"); }
+        try { await p.WaitForExitAsync(timeout.Token); if(p.ExitCode!=0 || !File.Exists(file)) return GpuReliability.Failure(new IOException($"GPU worker завершился без результата. Exit code: 0x{p.ExitCode:X8}; возможен сбой запуска, драйвера или блокировка процесса."),index);return System.Text.Json.JsonSerializer.Deserialize<Measurement>(File.ReadAllText(file),Json.Options)??GpuReliability.Failure(new IOException("GPU worker вернул пустой результат."),index); }
+        catch(OperationCanceledException) { try{p.Kill(true);}catch{} token.ThrowIfCancellationRequested(); return GpuReliability.Failure(new TimeoutException("GPU worker остановлен по таймауту. Недостоверная скорость не записана."),index); }
         finally { try{File.Delete(file);}catch{} }
     },token);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] private static extern SafeFileHandle CreateFile(string name,uint access,uint share,IntPtr sa,uint creation,uint flags,IntPtr template);

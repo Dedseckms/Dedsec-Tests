@@ -2,6 +2,7 @@ using Dedsec.Tests;
 using Dedsec.Update;
 using System.Text.Json;
 using System.Reflection;
+if(args.Contains("--monitor-scheduling")){BenchmarkChecks.Scheduling();return;}
 if(args.Contains("--dialog-close")){DialogChecks.Run();return;}
 if(args.Contains("--agreement-ready"))
 {
@@ -28,13 +29,14 @@ if(args.Length==2&&args[0]=="--job-owner")
 int passed=0;
 void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);passed++;}
 await UpdateChecks.Run(Check);
+BenchmarkChecks.Run(Check);
 if(args.Contains("--update-live"))await UpdateChecks.Live(Check);
 using(var cancel=new CancellationTokenSource()){cancel.Cancel();try{await Benchmarks.Cpu(true,cancel.Token,.1);throw new Exception("Cancellation ignored");}catch(OperationCanceledException){Check(true,"CPU cancellation observed");}}
 var cpu=await Benchmarks.Cpu(false,CancellationToken.None,.15);Check(cpu.Value>0&&cpu.Seconds>=.15,"CPU returns timed finite throughput");
 var dataset=(byte[])typeof(Benchmarks).GetField("Data",BindingFlags.NonPublic|BindingFlags.Static)!.GetValue(null)!;byte original=dataset[0];dataset[0]^=1;try{await Benchmarks.Cpu(false,CancellationToken.None,.1);throw new Exception("Corrupt SHA payload accepted");}catch(InvalidDataException){Check(true,"CPU digest mismatch fails instead of producing a score");}finally{dataset[0]=original;}
 var info=new SystemInfo("CPU",4,"GPU",8,"Windows 11","X64",new());var report=new Report{System=info,Findings=new(){new("warning","secret user path","C:\\Users\\private-name","local")},DeleteToken="do-not-share",ResultUrl="https://example.test",Measurements=new(){new("gpu_compute",0,"Miter/s","skipped","C:\\Users\\private-name",0)}};
 string payload=JsonSerializer.Serialize(report.PublicPayload(),Json.Options);Check(!payload.Contains("private-name")&&!payload.Contains("do-not-share")&&!payload.Contains("findings")&&!payload.Contains("result_url"),"Public projection excludes local diagnostics, keys and exception paths");
-Check(Diagnostics.Live(new(){new("CPU","Package","Temperature",98,"°C")},new(),90).Any(f=>f.Severity=="critical"),"High temperature produces actionable alert");
+Check(Diagnostics.Live(new(){new("CPU","Package","Temperature",98,"°C","Cpu")},new(),90).Any(f=>f.Severity=="critical"),"High temperature produces actionable alert");
 Check(Diagnostics.Live(new(),new(),90).Any(f=>f.Severity=="unknown"),"Missing sensors never become an all-clear");
 var ssd=Telemetry.MapSensor("Kingston NV1","Composite Temperature",LibreHardwareMonitor.Hardware.HardwareType.Storage,LibreHardwareMonitor.Hardware.SensorType.Temperature,0,36);
 var warningLimit=Telemetry.MapSensor("Kingston NV1","Warning Temperature",LibreHardwareMonitor.Hardware.HardwareType.Storage,LibreHardwareMonitor.Hardware.SensorType.Temperature,10,84);

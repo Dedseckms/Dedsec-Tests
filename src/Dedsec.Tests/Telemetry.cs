@@ -4,7 +4,8 @@ using System.Diagnostics;
 using System.Linq;
 using LibreHardwareMonitor.Hardware;
 namespace Dedsec.Tests;
-public sealed record SensorRow(string Device, string Name, string Type, float Value, string Unit,string Group="",string Id="");
+public sealed record SensorRow(string Device, string Name, string Type, float Value, string Unit,string Group="",string Id="")
+{public string TypeLabel=>Type switch{"Temperature"=>"Температура","ReferenceTemperature"=>"Справочная температура","TemperatureLimit"=>"Порог температуры","TemperatureDelta"=>"Запас до предела",_=>Type};}
 public sealed record ProcessRow(string Name, int Pid, double Cpu, double MemoryMb);
 public sealed class Telemetry : IDisposable
 {
@@ -30,10 +31,11 @@ public sealed class Telemetry : IDisposable
         // LHM 0.9.6 StorageDevice exposes NVMe SMART warning/critical limits as
         // Temperature at indices 10/11. They are configuration, never readings.
         // Match provider indices, not display names (which can be renamed).
-        bool limit=hardwareType==HardwareType.Storage&&sensorType==SensorType.Temperature&&(index==10||index==11);
-        bool delta=hardwareType==HardwareType.Cpu&&sensorType==SensorType.Temperature&&name.Contains("Distance to TjMax",StringComparison.OrdinalIgnoreCase);
-        return new(device,limit?(index==10?"Порог предупреждения NVMe":"Критический порог NVMe"):name,
-            limit?"TemperatureLimit":delta?"TemperatureDelta":sensorType.ToString(),value,
+        bool nvmeLimit=hardwareType==HardwareType.Storage&&sensorType==SensorType.Temperature&&(index==10||index==11);
+        bool limit=sensorType==SensorType.Temperature&&(nvmeLimit||TemperaturePolicy.IsLimitName(name));
+        bool delta=hardwareType==HardwareType.Cpu&&sensorType==SensorType.Temperature&&TemperaturePolicy.IsMarginName(name);
+        return new(device,nvmeLimit?(index==10?"Порог предупреждения NVMe":"Критический порог NVMe"):name,
+            limit?"TemperatureLimit":delta?"TemperatureDelta":sensorType==SensorType.Temperature&&!TemperaturePolicy.HardwareGroup(hardwareType.ToString())?"ReferenceTemperature":sensorType.ToString(),value,
             delta?"°C Δ":sensorType switch { SensorType.Temperature => "°C", SensorType.Load => "%", SensorType.Clock => "MHz", SensorType.Power => "W", SensorType.Fan => "RPM", SensorType.Data => "GB", SensorType.SmallData => "MB", _ => "" },hardwareType.ToString());
     }
     public List<ProcessRow> Processes()

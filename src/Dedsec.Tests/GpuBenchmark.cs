@@ -37,15 +37,20 @@ public static class GpuBenchmark
             {
                 token.ThrowIfCancellationRequested();context.Begin(disjoint);context.End(startQuery);
                 for(int i=0;i<count;i++)context.Dispatch(1024,1,1);
-                context.End(endQuery);context.End(disjoint);context.Flush();dxgiDevice.EnqueueSetEvent(completed.SafeWaitHandle.DangerousGetHandle());
+                context.End(endQuery);context.End(disjoint);context.Flush();var deadline=Stopwatch.StartNew();dxgiDevice.EnqueueSetEvent(completed.SafeWaitHandle.DangerousGetHandle());
                 int wait=WaitHandle.WaitAny(waits,TimeSpan.FromSeconds(8));if(wait==1)token.ThrowIfCancellationRequested();if(wait==WaitHandle.WaitTimeout)throw new TimeoutException("GPU completion timed out");
-                if(!context.GetData(disjoint,out QueryDataTimestampDisjoint timing)||timing.Disjoint||timing.Frequency==0||!context.GetData(startQuery,out ulong start)||!context.GetData(endQuery,out ulong end)||end<=start)throw new InvalidOperationException("GPU timestamps unavailable or disjoint; no trustworthy timing");
+                QueryDataTimestampDisjoint timing=default;ulong start=0,end=0;
+                void Wait(Func<bool> ready)=>GpuReliability.WaitForQuery(()=>{device.DeviceRemovedReason.CheckError();return ready();},token,TimeSpan.FromSeconds(8)-deadline.Elapsed);
+                Wait(()=>context.GetData(disjoint,out timing));Wait(()=>context.GetData(startQuery,out start));Wait(()=>context.GetData(endQuery,out end));
+                if(timing.Disjoint)return 0; // Frequency changes invalidate this batch; never count its work or time.
+                if(timing.Frequency==0||end<=start)throw new GpuTimingException("GPU-таймер недоступен или вернул некорректные отметки времени. Скорость не вычислена.");
                 return (end-start)/(double)timing.Frequency;
             }
-            int batch=16;Batch(batch);var clock=Stopwatch.StartNew();long passes=0;double gpuSeconds=0;
-            while(clock.Elapsed.TotalSeconds<seconds){double elapsed=Batch(batch);gpuSeconds+=elapsed;passes+=batch;batch=Math.Clamp((int)Math.Round(batch*.05/elapsed),1,4096);}clock.Stop();
+            int batch=16,discarded=0;while(Batch(batch)==0)if(++discarded>=8)throw new GpuTimingException("Частота GPU нестабильна: таймер не подтвердил прогрев.");var clock=Stopwatch.StartNew();long passes=0;double gpuSeconds=0;
+            while(clock.Elapsed.TotalSeconds<seconds){double elapsed=Batch(batch);if(elapsed==0){if(++discarded>=8)throw new GpuTimingException("GPU-таймер неоднократно менял частоту. Непроверенные интервалы не включены в результат.");continue;}gpuSeconds+=elapsed;passes+=batch;batch=GpuReliability.NextBatch(batch,elapsed);}clock.Stop();
+            if(passes==0||gpuSeconds<=0)throw new GpuTimingException("Не получен ни один достоверный измеренный GPU-интервал.");
             context.CSSetUnorderedAccessView(0,null); context.CopyResource(staging,buffer); var map=context.Map(staging,MapMode.Read,Vortice.Direct3D11.MapFlags.None);
-            try { var values=new ReadOnlySpan<uint>((void*)map.DataPointer,65536); for(uint i=0;i<65536;i++){uint expected=i+1;for(int j=0;j<256;j++){expected^=expected<<13;expected^=expected>>17;expected^=expected<<5;}if(values[(int)i]!=expected)throw new InvalidOperationException("GPU integer output verification failed");} } finally{context.Unmap(staging,0);}
+            try { var values=new ReadOnlySpan<uint>((void*)map.DataPointer,65536); for(uint i=0;i<65536;i++){uint expected=i+1;for(int j=0;j<256;j++){expected^=expected<<13;expected^=expected>>17;expected^=expected<<5;}if(values[(int)i]!=expected)throw new GpuVerificationException($"GPU integer output verification failed at lane {i}: expected {expected}, received {values[(int)i]}");} } finally{context.Unmap(staging,0);}
             return new("gpu_compute",Math.Round(passes*65536d*256/gpuSeconds/1e6,2),"Miter/s","ok",$"{adapter.Description1.Description.TrimEnd('\0')}; D3D11 FL11; GPU timestamps; completed {passes} dispatches × 65536 lanes × 256 xorshift32 iterations; adaptive 50 ms batches; integer outputs verified; wall sample {clock.Elapsed.TotalSeconds:F2}s; not game FPS",gpuSeconds);
         }
     }

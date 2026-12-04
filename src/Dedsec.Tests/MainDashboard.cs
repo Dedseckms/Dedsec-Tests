@@ -46,7 +46,7 @@ public partial class MainWindow
     {
         if(dashboardHost==null)return;dashboard=null;dashboardHost.Children.Clear();sensorRows.Clear();foreach(var row in sensors)sensorRows.Add(row);
         liveGrid=new DataGrid{ItemsSource=sensorRows,AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,RowHeight=30};
-        foreach(var column in new[]{("Устройство","Device"),("Датчик","Name"),("Тип","Type"),("Значение","Value"),("Ед.","Unit")})liveGrid.Columns.Add(new DataGridTextColumn{Header=column.Item1,Binding=new System.Windows.Data.Binding(column.Item2),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
+        foreach(var column in new[]{("Устройство","Device"),("Датчик","Name"),("Тип","TypeLabel"),("Значение","Value"),("Ед.","Unit")})liveGrid.Columns.Add(new DataGridTextColumn{Header=column.Item1,Binding=new System.Windows.Data.Binding(column.Item2),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
         dashboardHost.Children.Add(liveGrid);
     }
     private void RefreshDashboard()

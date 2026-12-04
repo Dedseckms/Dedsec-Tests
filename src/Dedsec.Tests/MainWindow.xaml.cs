@@ -35,8 +35,8 @@ public partial class MainWindow : Window
         var workArea=SystemParameters.WorkArea;MinWidth=Math.Min(MinWidth,workArea.Width);MinHeight=Math.Min(MinHeight,workArea.Height);Width=Math.Min(Width,workArea.Width);Height=Math.Min(Height,workArea.Height);
         tray.Text="Dedsec Tests"; tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!); tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(Restore);
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized&&settings.Tray){Hide();tray.Visible=true;}};
-        var menu=new Forms.ContextMenuStrip(); menu.Items.Add("Открыть",null,(_,_)=>Dispatcher.Invoke(Restore)); menu.Items.Add("Остановить тест",null,(_,_)=>Dispatcher.Invoke(()=>run?.Cancel())); menu.Items.Add("Выход",null,(_,_)=>Dispatcher.Invoke(()=>{exiting=true;Close();})); tray.ContextMenuStrip=menu;
-        timer.Interval=TimeSpan.FromSeconds(2); timer.Tick+=async(_,_)=>{if(run!=null&&lastSensorRead.HasValue&&(DateTime.UtcNow-lastSensorRead.Value).TotalSeconds>15){run.Cancel();Activity.Text="Тест остановлен: мониторинг не отвечает";}await Poll();}; Loaded+=async(_,_)=>await Initialize(); Closing+=(_,e)=>{ if(storageWrite){e.Cancel=true;Activity.Text="Операция диска ещё выполняется. Дождитесь результата перед закрытием.";return;}if(!exiting&&settings.Tray) {e.Cancel=true;Hide();tray.Visible=true;return;} run?.Cancel();toolRun?.Cancel();timer.Stop();tray.Dispose(); if(!polling)telemetry.Dispose(); };
+        var menu=new Forms.ContextMenuStrip(); menu.Items.Add("Открыть",null,(_,_)=>Dispatcher.Invoke(Restore)); menu.Items.Add("Остановить тест",null,(_,_)=>Dispatcher.Invoke(()=>StopRun("Отменено пользователем через трей."))); menu.Items.Add("Выход",null,(_,_)=>Dispatcher.Invoke(()=>{exiting=true;Close();})); tray.ContextMenuStrip=menu;
+        timer.Interval=TimeSpan.FromSeconds(2); timer.Tick+=async(_,_)=>{if(run!=null&&lastSensorRead.HasValue&&(DateTime.UtcNow-lastSensorRead.Value).TotalSeconds>15){StopRun("Мониторинг не обновлял датчики более 15 секунд.");}await Poll();}; Loaded+=async(_,_)=>await Initialize(); Closing+=(_,e)=>{ if(storageWrite){e.Cancel=true;Activity.Text="Операция диска ещё выполняется. Дождитесь результата перед закрытием.";return;}if(!exiting&&settings.Tray) {e.Cancel=true;Hide();tray.Visible=true;return;} StopRun("Приложение закрывается.");toolRun?.Cancel();timer.Stop();tray.Dispose(); if(!polling)telemetry.Dispose(); };
     }
     private void BuildNavigation()
     {
@@ -75,14 +75,13 @@ public partial class MainWindow : Window
         if(polling)return; polling=true;
         try
         {
-            var state=await Task.Run(()=> (Sensors:telemetry.Read(),Processes:telemetry.Processes()));sensors=state.Sensors;processes=state.Processes;lastSensorRead=DateTime.UtcNow;
-            double max=sensors.Where(s=>s.Type=="Temperature").Select(s=>(double)s.Value).DefaultIfEmpty(0).Max();
+            sensors=await BenchmarkMonitoring.Read(telemetry.Read);lastSensorRead=DateTime.UtcNow;
+            double max=sensors.Where(TemperaturePolicy.Eligible).Select(s=>(double)s.Value).DefaultIfEmpty(0).Max();
             if(run!=null){peakTemperature=Math.Max(peakTemperature,max);if(!run.IsCancellationRequested)Activity.Text=$"{phase} · {runClock.Elapsed:mm\\:ss} · {(max>0?$"{max:F0} °C":"нет температурного датчика")}";}
-            if(run!=null&&thermalRequired&&max==0){run.Cancel();Activity.Text="Тест остановлен: температурные датчики перестали отвечать";}
-            if(run!=null&&max>=settings.TemperatureLimit){Activity.Text=$"Остановлено: {max:F0} °C ≥ лимита {settings.TemperatureLimit} °C";run.Cancel();}
+            if(run!=null&&BenchmarkMonitoring.StopReason(sensors,thermalRequired,settings.TemperatureLimit) is string reason)StopRun(reason);
             timeline.Record(sensors,DateTime.UtcNow);RefreshDashboard();if(storageWrite)Activity.Text=$"Операция диска · {storageClock.Elapsed.Hours:00}:{storageClock.Elapsed.Minutes:00}:{storageClock.Elapsed.Seconds:00} · Windows выполняет изменение, дождитесь результата";
             if(liveGrid!=null&&current=="overview")LiveTable.Refresh(liveGrid,sensorRows,sensors,s=>s.Id.Length>0?s.Id:s.Device+"/"+s.Name+"/"+s.Type);
-            if(liveGrid!=null&&current=="processes")LiveTable.Refresh(liveGrid,processRows,processes,p=>p.Pid.ToString());
+            _=PollProcesses();
         }
         catch(Exception ex){Activity.Text="Мониторинг: "+ex.Message;}finally{polling=false;}
     }
@@ -98,19 +97,19 @@ public partial class MainWindow : Window
     private async Task Start(string mode)
     {
         if(run!=null||toolRun!=null||auditing||storageBusy||preparingSensors){Activity.Text="Сначала дождитесь завершения текущей операции.";return;}if(info==null)return;
-        bool temperature=sensors.Any(s=>s.Type=="Temperature");
-        string coverage=$"CPU: {(sensors.Any(s=>s.Group=="Cpu"&&s.Type=="Temperature")?"температура доступна":"температура НЕ контролируется")}; GPU: {(sensors.Any(s=>s.Group.StartsWith("Gpu")&&s.Type=="Temperature")?"температура доступна":"температура НЕ контролируется")}.";
-        if(!Confirm("Нагрузочный тест",$"Будет запущен режим: {mode}.\n\nCPU/GPU тесты повышают нагрузку и нагрев. RAM-тест выделяет до 256 MiB. Дисковый тест записывает временный файл 256 MiB на {settings.DiskRoot}; это создаёт износ и может занять время на HDD/USB.\n\nЛимит температур: {settings.TemperatureLimit} °C. {coverage} {(temperature?"Есть доступные температурные датчики; проверяется максимум всех доступных температур.":"Температурный контроль НЕДОСТУПЕН. Следите за состоянием оборудования самостоятельно.")}\n\nПрогон можно отменить. Автотест пропускает диск при предупреждении SMART. Это не полная проверка всего оборудования и не замена MemTest86 или сервисной диагностике.","Работа сохранена, я разрешаю выбранную нагрузку","Начать тест"))return;
-        thermalRequired=temperature;peakTemperature=0;runClock.Restart();phase="Проверки системы";run=new CancellationTokenSource();GlobalStop.Visibility=Visibility.Visible;var token=run.Token;var r=new Report{System=info,Profile=mode=="stress"?"stress":"standard"};report=r;ShowPage("tests");Activity.Text="Тест выполняется · можно остановить";
+        bool temperature=sensors.Any(TemperaturePolicy.Eligible);
+        string coverage=$"CPU: {(sensors.Any(s=>s.Group=="Cpu"&&TemperaturePolicy.Eligible(s))?"температура доступна":"температура НЕ контролируется")}; GPU: {(sensors.Any(s=>s.Group.StartsWith("Gpu")&&TemperaturePolicy.Eligible(s))?"температура доступна":"температура НЕ контролируется")}.";
+        if(!Confirm("Нагрузочный тест",$"Будет запущен режим: {mode}.\n\nCPU/GPU тесты повышают нагрузку и нагрев. RAM-тест выделяет до 256 MiB. Дисковый тест записывает временный файл 256 MiB на {settings.DiskRoot}; это создаёт износ и может занять время на HDD/USB.\n\nЛимит температур: {settings.TemperatureLimit} °C. {coverage} {(temperature?"Есть доступные температурные датчики; контролируются текущие температуры CPU/GPU и накопителей; справочные AUX/пороги не используются.":"Температурный контроль НЕДОСТУПЕН. Следите за состоянием оборудования самостоятельно.")}\n\nПрогон можно отменить. Автотест пропускает диск при предупреждении SMART. Это не полная проверка всего оборудования и не замена MemTest86 или сервисной диагностике.","Работа сохранена, я разрешаю выбранную нагрузку","Начать тест"))return;
+        thermalRequired=temperature;runStopReason=null;peakTemperature=0;runClock.Restart();phase="Проверки системы";run=new CancellationTokenSource();GlobalStop.Visibility=Visibility.Visible;var token=run.Token;var r=new Report{System=info,Profile=mode=="stress"?"stress":"standard"};report=r;r.LastPhase=phase;TraceRun(r,"Прогон начат; лимит "+settings.TemperatureLimit+" °C; "+coverage);Checkpoint(r);ShowPage("tests");Activity.Text="Тест выполняется · можно остановить";
         try
         {
             r.Findings=await Task.Run(()=>Dedsec.Tests.Diagnostics.Analyze(info),token);auditFindings=r.Findings.ToList();auditUtc=DateTime.UtcNow;
             if(mode=="stress")
             {
-                phase="Нагрузка CPU/GPU";
+                phase="Нагрузка CPU/GPU";r.LastPhase=phase;TraceRun(r,phase);
                 using var duration=CancellationTokenSource.CreateLinkedTokenSource(token); duration.CancelAfter(TimeSpan.FromSeconds(settings.StressSeconds+10));
                 var tasks=new List<Task<Measurement>>{Benchmarks.Cpu(true,duration.Token,settings.StressSeconds)};if(settings.IncludeGpu)tasks.Add(Benchmarks.Gpu(gpuIndex,settings.StressSeconds,duration.Token));
-                var stress=await Task.WhenAll(tasks);r.Measurements.AddRange(stress.Select(m=>m with{Metric="stress_"+m.Metric}));r.Completed=true;
+                Measurement[] stress;try{stress=await Task.WhenAll(tasks);}catch(OperationCanceledException)when(!token.IsCancellationRequested){StopRun("Стресс-тест превысил отведённое время ожидания завершения.");throw;}r.Measurements.AddRange(stress.Select(m=>m with{Metric="stress_"+m.Metric}));foreach(var measured in stress){TraceRun(r,$"{measured.Metric}: {measured.Status} · {measured.Detail}");if(measured.Status!="ok")r.Findings.Add(new("warning","Нагрузочный тест: "+measured.Status,measured.Detail,"Проверьте доступность драйвера и локальную причину. Недоступный показатель не подтверждает неисправность."));}if(stress.Any(m=>m.Status=="failed"))throw new InvalidDataException("Проверка вычислений GPU не пройдена.");token.ThrowIfCancellationRequested();r.Completed=true;
             }
             else
             {
@@ -121,17 +120,17 @@ public partial class MainWindow : Window
                 if(mode=="disk"||mode=="auto"&&settings.IncludeDisk)steps.Add(("Диск · временный файл",()=>Task.Run(()=>r.Findings.Any(f=>f.Severity=="critical")?new List<Measurement>{new("disk_read",0,"MiB/s","skipped","Пропущено из-за предупреждения SMART",0)}:Benchmarks.Disk(settings.DiskRoot,token),token)));
                 for(int i=0;i<steps.Count;i++)
                 {
-                    token.ThrowIfCancellationRequested();phase=steps[i].Label;if(runText!=null)runText.Text=steps[i].Label;if(progress!=null)progress.Value=i*100d/steps.Count;
-                    if(lastSensorRead.HasValue&&(DateTime.UtcNow-lastSensorRead.Value).TotalSeconds>15)throw new InvalidOperationException("Мониторинг перестал отвечать: тест остановлен");
-                    try{var measured=await steps[i].Work();r.Measurements.AddRange(measured);foreach(var failed in measured.Where(m=>m.Status=="failed"))r.Findings.Add(new("warning",steps[i].Label+": проверка не пройдена",failed.Detail,"Сохраните данные и остановите дальнейшие нагрузки. Проверьте повторяемость, температуры и драйверы. Ошибка вычислений может быть связана с аппаратной нестабильностью или программным сбоем; один тест не определяет виновный компонент."));if(measured.Any(m=>m.Status=="failed"))throw new InvalidDataException("Проверка вычислений не пройдена; дальнейшие нагрузки отменены.");}catch(OperationCanceledException){throw;}catch(InvalidDataException){throw;}catch(Exception ex){r.Findings.Add(new("warning",steps[i].Label+" не завершён",ex.Message,"Проверьте права доступа, поддержку оборудования и драйвер. Остальные тесты продолжатся."));}
+                    token.ThrowIfCancellationRequested();phase=steps[i].Label;r.LastPhase=phase;TraceRun(r,"Начало: "+phase);Checkpoint(r);if(runText!=null)runText.Text=steps[i].Label;if(progress!=null)progress.Value=i*100d/steps.Count;
+                    if(lastSensorRead.HasValue&&(DateTime.UtcNow-lastSensorRead.Value).TotalSeconds>15){StopRun("Мониторинг не обновлял датчики более 15 секунд.");token.ThrowIfCancellationRequested();}
+                    try{var measured=await steps[i].Work();r.Measurements.AddRange(measured);foreach(var m in measured)TraceRun(r,$"{m.Metric}: {m.Status} · {m.Detail}");foreach(var skipped in measured.Where(m=>m.Status=="skipped"))r.Findings.Add(new("warning",steps[i].Label+": результат недоступен",skipped.Detail,"Число не выдумывается. Остальные проверки продолжатся; этот прогон не получит полный общий рейтинг. Проверьте драйвер, доступность аппаратного адаптера и локальный код ошибки."));Checkpoint(r);foreach(var failed in measured.Where(m=>m.Status=="failed"))r.Findings.Add(new("warning",steps[i].Label+": проверка не пройдена",failed.Detail,"Сохраните данные и остановите дальнейшие нагрузки. Проверьте повторяемость, температуры и драйверы. Ошибка вычислений может быть связана с аппаратной нестабильностью или программным сбоем; один тест не определяет виновный компонент."));if(measured.Any(m=>m.Status=="failed"))throw new InvalidDataException("Проверка вычислений не пройдена; дальнейшие нагрузки отменены.");}catch(OperationCanceledException){throw;}catch(InvalidDataException){throw;}catch(Exception ex){TraceRun(r,"Ошибка: "+ex);r.Findings.Add(new("warning",steps[i].Label+" не завершён",ex.GetType().Name+": "+ex.Message,"Проверьте права доступа, поддержку оборудования и драйвер. Остальные тесты продолжатся."));}
                 }
                 token.ThrowIfCancellationRequested();r.Completed=true;
             }
-            Activity.Text="Прогон завершён · отчёт сохранён локально";
+            TraceRun(r,"Прогон завершён");Activity.Text="Прогон завершён · отчёт сохранён локально";
         }
-        catch(OperationCanceledException){r.Completed=false;r.Findings.Add(new("warning","Прогон остановлен","Пользователь, таймаут или температурный лимит остановил тест.","Неполный прогон не публикуется. Проверьте температуры и повторите после устранения причины."));Activity.Text="Тест остановлен · неполный отчёт сохранён";}
-        catch(Exception ex){r.Findings.Add(new("warning","Ошибка прогона",ex.Message,"Проверьте оборудование и повторите тест."));Activity.Text="Прогон завершился с ошибкой";}
-        finally{runClock.Stop();GlobalStop.Visibility=Visibility.Collapsed;r.Findings.Add(new(peakTemperature>=settings.TemperatureLimit?"warning":peakTemperature>0?"info":"unknown","Пиковая наблюдавшаяся температура",peakTemperature>0?$"Максимум доступных датчиков за прогон: {peakTemperature:F0} °C. Длительность процесса: {runClock.Elapsed.TotalSeconds:F0} с.":"Во время прогона температуры не были получены.","Это максимум полученных показаний, не гарантия отсутствия кратковременных пиков. Рабочие пределы нужно сверять с моделью компонента."));run.Dispose();run=null;SaveReport(r);ShowPage("reports");}
+        catch(OperationCanceledException){r.Completed=false;r.StopReason=runStopReason??$"{phase}: выполнение отменено.";TraceRun(r,r.StopReason);r.Findings.Add(new("warning","Прогон остановлен",r.StopReason,"Неполный прогон не публикуется. Проверьте температуры и повторите после устранения причины."));Activity.Text="Тест остановлен · неполный отчёт сохранён";}
+        catch(Exception ex){r.StopReason=$"{phase}: {ex.GetType().Name}: {ex.Message}";TraceRun(r,ex.ToString());r.Findings.Add(new("warning","Ошибка прогона",r.StopReason,"Проверьте оборудование и повторите тест."));Activity.Text="Прогон завершился с ошибкой";}
+        finally{runClock.Stop();GlobalStop.Visibility=Visibility.Collapsed;r.Findings.Add(new(peakTemperature>=settings.TemperatureLimit?"warning":peakTemperature>0?"info":"unknown","Пиковая наблюдавшаяся температура",peakTemperature>0?$"Максимум доступных датчиков за прогон: {peakTemperature:F0} °C. Длительность процесса: {runClock.Elapsed.TotalSeconds:F0} с.":"Во время прогона температуры не были получены.","Это максимум полученных показаний, не гарантия отсутствия кратковременных пиков. Рабочие пределы нужно сверять с моделью компонента."));run.Dispose();run=null;if(!Checkpoint(r))Activity.Text="Не удалось записать отчёт на диск · можно экспортировать текущий результат";ShowPage("reports");}
     }
     private void ShowProcesses()
     {
@@ -152,13 +151,13 @@ public partial class MainWindow : Window
 
         if(BrandedDialog.Publication(this,r).ShowDialog()!=true)return;
         publishing=true;Activity.Text="Отправляем отчёт и проверяем его сохранение на сервере…";
-        try { r.DeleteToken??=Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));r.PublicationAttemptUtc=DateTime.UtcNow;r.PublicationError=null;SaveReport(r);using var http=new HttpClient{BaseAddress=new Uri("https://tests.dedseckms.ru/"),Timeout=TimeSpan.FromSeconds(45)};r.ResultUrl=await PublicationClient.Send(http,r);SaveReport(r);Activity.Text="Опубликовано · сервер подтвердил результат · ссылка сохранена";ShowPage("reports");if(BrandedDialog.Ask(this,"Отчёт опубликован","Сервер подтвердил сохранение результата.\n\n"+r.ResultUrl,"Открыть результат"))Open(r.ResultUrl);}
-        catch(Exception ex){r.PublicationError=ex.Message;try{SaveReport(r);}catch{}Activity.Text="Публикация не подтверждена · отчёт сохранён локально";ShowPage("reports");BrandedDialog.Notify(this,"Публикация не подтверждена","Отчёт и ключ сохранены локально. Повторите отправку: тот же ключ не создаст дубль.\n\n"+ex.Message);}finally{publishing=false;}
+        try { r.DeleteToken??=Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));r.PublicationAttemptUtc=DateTime.UtcNow;r.PublicationError=null;Checkpoint(r);using var http=new HttpClient{BaseAddress=new Uri("https://tests.dedseckms.ru/"),Timeout=TimeSpan.FromSeconds(45)};r.ResultUrl=await PublicationClient.Send(http,r);Checkpoint(r);Activity.Text="Опубликовано · сервер подтвердил результат · ссылка сохранена";ShowPage("reports");if(BrandedDialog.Ask(this,"Отчёт опубликован","Сервер подтвердил сохранение результата.\n\n"+r.ResultUrl,"Открыть результат"))Open(r.ResultUrl);}
+        catch(Exception ex){r.PublicationError=ex.Message;try{Checkpoint(r);}catch{}Activity.Text="Публикация не подтверждена · отчёт сохранён локально";ShowPage("reports");BrandedDialog.Notify(this,"Публикация не подтверждена","Отчёт и ключ сохранены локально. Повторите отправку: тот же ключ не создаст дубль.\n\n"+ex.Message);}finally{publishing=false;}
     }
     private async Task Delete(Report r)
     {
         if(r.ResultUrl==null||r.DeleteToken==null)return;if(!BrandedDialog.Ask(this,"Удалить публикацию?","Результат будет удалён с сайта. Локальный отчёт останется.","Удалить с сайта"))return;
-        try{var id=new Uri(r.ResultUrl).Segments.Last();using var http=new HttpClient{Timeout=TimeSpan.FromSeconds(20)};using var request=new HttpRequestMessage(HttpMethod.Delete,"https://tests.dedseckms.ru/api/results/"+id);request.Headers.Add("Authorization","Bearer "+r.DeleteToken);var response=await http.SendAsync(request);response.EnsureSuccessStatusCode();r.ResultUrl=null;r.DeleteToken=null;SaveReport(r);ShowPage("reports");Activity.Text="Публичный результат удалён";}catch(Exception ex){Activity.Text="Удаление: "+ex.Message;}
+        try{var id=new Uri(r.ResultUrl).Segments.Last();using var http=new HttpClient{Timeout=TimeSpan.FromSeconds(20)};using var request=new HttpRequestMessage(HttpMethod.Delete,"https://tests.dedseckms.ru/api/results/"+id);request.Headers.Add("Authorization","Bearer "+r.DeleteToken);var response=await http.SendAsync(request);response.EnsureSuccessStatusCode();r.ResultUrl=null;r.DeleteToken=null;Checkpoint(r);ShowPage("reports");Activity.Text="Публичный результат удалён";}catch(Exception ex){Activity.Text="Удаление: "+ex.Message;}
     }
     private static void SaveReport(Report r){string dir=System.IO.Path.Combine(Settings.DataDir,"reports");Directory.CreateDirectory(dir);File.WriteAllText(System.IO.Path.Combine(dir,r.CreatedUtc.ToString("yyyyMMdd-HHmmss-ffff")+".json"),JsonSerializer.Serialize(r,Json.Options));}
     private void Export(Report r,bool html)
@@ -184,7 +183,7 @@ public partial class MainWindow : Window
     private void Minimize(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;
     private void Maximize(object sender,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
     private void CloseWindow(object sender,RoutedEventArgs e)=>Close();
-    private void StopAll(object sender,RoutedEventArgs e){run?.Cancel();toolRun?.Cancel();}
+    private void StopAll(object sender,RoutedEventArgs e){StopRun("Отменено пользователем кнопкой «Остановить».");toolRun?.Cancel();}
     private void OpenWebsite(object sender,RoutedEventArgs e)=>Open("https://tests.dedseckms.ru");
 }
 public sealed class UniformGridColumns : System.Windows.Controls.Primitives.UniformGrid{public UniformGridColumns(int columns){Columns=columns;}}
